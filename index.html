@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini Performance Cut Editor</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="panel sidebar">
+      <div class="sidebar-intro">
+        <div class="eyebrow">Workflow Overview</div>
+        <h1 class="title">Mini Performance Cut Editor</h1>
+        <p class="muted">Listen, mark the waveform, define measure-aware segments, then assemble the final performance order.</p>
+      </div>
+
+      <div class="uploader">
+        <div class="group-title">Load audio</div>
+        <input id="fileInput" class="file-input" type="file" accept="audio/mpeg,audio/mp3,audio/*" />
+        <input id="projectFileInput" class="sr-only" type="file" accept="application/json,.json,.mp3-editor.json" />
+        <div class="project-actions">
+          <button id="saveProjectBtn" class="secondary" type="button">Save Project</button>
+          <button id="loadProjectBtn" class="secondary" type="button">Load Project</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title">Transport</div>
+        <div class="transport three">
+          <button id="playBtn" disabled>Play Song</button>
+          <button id="pauseBtn" disabled>Pause</button>
+          <button id="restartBtn" disabled>Restart</button>
+        </div>
+        <div class="scrubber-wrap sidebar-scrubber">
+          <div class="range-label">
+            <span>Seek</span>
+            <span id="timeText">0:00.0 / 0:00.0</span>
+          </div>
+          <input id="seekRange" type="range" min="0" max="100" step="0.01" value="0" disabled />
+        </div>
+      </div>
+
+      <div class="group sidebar-summary">
+        <div class="group-title">Measure Stats</div>
+        <div class="measure-summary-grid sidebar-summary-grid">
+          <div class="stat slim-stat">
+            <div class="stat-label">Measures</div>
+            <div id="measureCountText" class="stat-value">0</div>
+          </div>
+          <div class="stat slim-stat">
+            <div class="stat-label">Segments</div>
+            <div id="measureSegmentCountText" class="stat-value">0</div>
+          </div>
+          <div class="stat slim-stat measure-active-stat">
+            <div class="stat-label">Active Segment</div>
+            <div id="activeMeasureSegmentText" class="stat-value">—</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title">Arrangement</div>
+        <div class="controls">
+          <button id="previewArrangementBtn" disabled>Preview Arrangement</button>
+          <button id="exportArrangementMp3Btn" class="secondary" disabled>Export MP3</button>
+          <button id="exportSegmentsBtn" class="secondary" disabled>Copy Cut Plan</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title">View</div>
+        <div class="controls">
+          <select id="zoomSelect">
+            <option value="1">Zoom 1x</option>
+            <option value="1.5">Zoom 1.5x</option>
+            <option value="2" selected>Zoom 2x</option>
+            <option value="3">Zoom 3x</option>
+            <option value="4">Zoom 4x</option>
+          </select>
+          <button id="fitBtn" class="secondary">Fit to Song</button>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat">
+          <div class="stat-label">Track</div>
+          <div id="fileStat" class="stat-value">No file</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Status</div>
+          <div id="statusStat" class="stat-value">Idle</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Song Length</div>
+          <div id="durationStat" class="stat-value">—</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Total Clips</div>
+          <div id="clipCountStat" class="stat-value">0</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Arrangement</div>
+          <div id="arrangementStat" class="stat-value">0.00s</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Zoom</div>
+          <div id="zoomStat" class="stat-value">2x</div>
+        </div>
+      </div>
+
+      <p class="footer-note">Pivoted from a spectrum demo into a clip-based editor: waveform first, exact timing cuts, saved clips, performance order, and arrangement preview.</p>
+    </aside>
+
+    <main class="panel workspace">
+      <div class="workspace-header">
+        <div>
+          <div class="eyebrow">Editing Workspace</div>
+          <div id="trackName" class="track-name">No track loaded</div>
+        </div>
+        <div class="chip">Waveform + clip timeline</div>
+      </div>
+
+      <section class="viewer">
+        <div class="canvas-wrap">
+          <div class="canvas-label">
+            <span>Source waveform</span>
+            <span id="sourceHint">Select audio directly on the waveform, then create clips or measure-aware segments without leaving this workspace.</span>
+          </div>
+          <div class="timeline-shell">
+            <div id="sourceRuler" class="timeline-ruler">
+              <div id="sourceRulerPlayhead" class="source-ruler-playhead" aria-label="Playhead marker" role="slider"></div>
+            </div>
+            <div id="measureRuler" class="timeline-ruler measure-ruler"></div>
+            <div id="waveformZone" class="waveform-zone">
+              <canvas id="waveformCanvas" width="1200" height="260"></canvas>
+              <div id="measureOverlay" class="measure-overlay" aria-hidden="true"></div>
+              <div id="segmentOverlay" class="segment-overlay" aria-hidden="true"></div>
+              <div id="segmentDraftOverlay" class="segment-draft-overlay" aria-hidden="true"></div>
+              <div id="anchorOverlay" class="anchor-overlay" aria-hidden="true">
+                <div id="activeMeasureAnchor" class="anchor-range anchor-range-active" hidden></div>
+                <div id="measureAnchorDraft" class="anchor-range anchor-range-measure" hidden></div>
+                <div id="measureLengthAnchorDraft" class="anchor-range anchor-range-length" hidden></div>
+              </div>
+              <div id="selection" class="selection" title="Drag the range or its handles">
+                <div id="inHandle" class="marker-handle marker-in"></div>
+                <div id="outHandle" class="marker-handle marker-out"></div>
+              </div>
+              <div id="playhead" class="playhead"></div>
+            </div>
+          </div>
+          <div class="waveform-navigator-wrap">
+            <div class="waveform-navigator-label">
+              <span>Zoom navigator</span>
+              <span class="muted">Drag the center to pan. Drag either end handle to change zoom depth.</span>
+            </div>
+            <div id="waveformNavigator" class="waveform-navigator" aria-label="Waveform zoom navigator">
+              <div id="waveformNavigatorViewport" class="waveform-navigator-viewport" hidden>
+                <button id="waveformNavigatorHandleStart" class="waveform-navigator-handle waveform-navigator-handle-start" type="button" aria-label="Zoom in from left edge"></button>
+                <button id="waveformNavigatorHandleEnd" class="waveform-navigator-handle waveform-navigator-handle-end" type="button" aria-label="Zoom in from right edge"></button>
+              </div>
+            </div>
+          </div>
+          <div class="waveform-resize-handle" id="waveformResizeHandle"></div>
+        </div>
+
+        <section class="workflow-panel">
+          <div class="workflow-stage selection-stage">
+            <div class="workflow-stage-header">
+              <div>
+                <div class="eyebrow">1. Select</div>
+                <h3>Work directly on the waveform</h3>
+              </div>
+              <div class="workflow-copy muted">Set exact in and out points, preview the cut, and save it as a clip.</div>
+            </div>
+
+            <div class="cut-readout">
+              <div class="cut-card">
+                <div class="stat-label">In Marker</div>
+                <div id="inMarkerText" class="cut-value">0:00.0</div>
+              </div>
+              <div class="cut-card">
+                <div class="stat-label">Out Marker</div>
+                <div id="outMarkerText" class="cut-value">0:00.0</div>
+              </div>
+              <div class="cut-card">
+                <div class="stat-label">Clip Length</div>
+                <div id="cutLengthText" class="cut-value">0.00s</div>
+              </div>
+            </div>
+
+            <div class="mark-controls workflow-actions">
+              <button id="setInNowBtn" disabled>Set In @ Playhead</button>
+              <button id="setOutNowBtn" disabled>Set Out @ Playhead</button>
+              <button id="previewSelectionBtn" disabled>Preview Selection</button>
+              <button id="addSegmentBtn" disabled>Add Clip</button>
+            </div>
+          </div>
+
+          <div class="workflow-stage measure-stage">
+            <div class="workflow-stage-header">
+              <div>
+                <div class="eyebrow">2. Define Measure</div>
+                <h3>Anchor one true measure, then build from it</h3>
+              </div>
+              <div id="measureDraftStatusText" class="measure-draft-status">Select a measure → choose length → create segment.</div>
+            </div>
+
+            <div id="measureAnchorSummary" class="measure-anchor-summary" hidden>
+              <div class="measure-anchor-card">
+                <div class="stat-label">Anchor</div>
+                <div id="measureAnchorText" class="measure-field-value">—</div>
+              </div>
+              <div class="measure-anchor-card measure-anchor-meta-card">
+                <div class="stat-label">Measure</div>
+                <div id="measureLengthAnchorText" class="measure-field-value">—</div>
+                <div class="measure-inline-meta"><span id="measureLengthText">—</span> auto</div>
+              </div>
+            </div>
+
+            <div class="measure-toolbar">
+              <div class="measure-primary-actions">
+                <button id="setMeasureAnchorBtn" disabled>Set Measure Anchor</button>
+                <button id="createMeasureSegmentBtn" disabled>Create Measure Segment</button>
+                <button id="clearMeasureDraftBtn" class="secondary" disabled>Clear Draft</button>
+                <button id="clearMeasureGridBtn" class="secondary" disabled>Clear Grid</button>
+              </div>
+
+              <div id="measureLengthControls" class="measure-length-controls" hidden>
+                <div class="measure-length-header">
+                  <label class="measure-field-label" for="segmentLengthMeasuresInput">Segment Length</label>
+                  <div id="segmentLengthMeasuresText" class="measure-field-meta">Creates M1 through M8 once an anchor is set.</div>
+                </div>
+                <div id="measureLengthPresetGroup" class="measure-length-presets" role="group" aria-label="Segment length presets">
+                  <button type="button" class="length-chip" data-measure-length="4">4</button>
+                  <button type="button" class="length-chip active" data-measure-length="8">8</button>
+                  <button type="button" class="length-chip" data-measure-length="16">16</button>
+                  <button type="button" class="length-chip" data-measure-length="32">32</button>
+                  <button type="button" id="customMeasureLengthBtn" class="length-chip" data-measure-length="custom">Custom</button>
+                </div>
+                <div id="customMeasureLengthWrap" class="measure-length-custom" hidden>
+                  <input id="segmentLengthMeasuresInput" type="number" min="1" max="128" step="1" value="8" />
+                  <span class="measure-length-suffix">measures</span>
+                </div>
+              </div>
+
+              <div class="measure-options workflow-toggles">
+                <label class="toggle-chip">
+                  <input id="autoCalculateLengthToggle" type="checkbox" checked />
+                  <span>Auto-calculate</span>
+                </label>
+                <label class="toggle-chip">
+                  <input id="snapToMeasuresToggle" type="checkbox" />
+                  <span>Snap to Measures</span>
+                </label>
+                <label class="toggle-chip">
+                  <input id="showMeasureNumbersToggle" type="checkbox" checked />
+                  <span>Show Numbers</span>
+                </label>
+                <label class="toggle-chip">
+                  <input id="showSegmentBoundariesToggle" type="checkbox" checked />
+                  <span>Segment Boundaries</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="bottom-panel">
+          <div class="bottom-panel-header">
+            <div>
+              <div class="eyebrow">3. Organize</div>
+              <h3>Review anchored segments, clips, and arrangement</h3>
+            </div>
+            <div class="bottom-tabs" role="tablist" aria-label="Editor sections">
+              <button id="segmentsTabBtn" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="segmentsTabPanel">Segments</button>
+              <button id="clipsTabBtn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="clipsTabPanel">Clips</button>
+              <button id="arrangementTabBtn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="arrangementTabPanel">Arrangement</button>
+            </div>
+          </div>
+
+          <div class="metadata-editor section-surface">
+            <div class="segment-header metadata-editor-header">
+              <div>
+                <div class="eyebrow">Metadata</div>
+                <h3 id="metadataTargetType">Nothing selected</h3>
+              </div>
+              <div id="metadataTargetSummary" class="muted">Choose a clip or anchored segment to edit client-facing metadata.</div>
+            </div>
+
+            <div id="metadataEmptyState" class="segment-empty">Select a clip or anchored segment to update its label, client, story beat, and notes.</div>
+
+            <div id="metadataEditorFields" class="metadata-editor-fields" hidden>
+              <label class="metadata-field">
+                <span id="metadataNameLabel" class="measure-field-label">Label</span>
+                <input id="metadataNameInput" type="text" placeholder="Intro reveal" disabled />
+              </label>
+              <label class="metadata-field">
+                <span id="metadataClientLabel" class="measure-field-label">Client</span>
+                <input id="metadataClientInput" type="text" placeholder="Launch recap" disabled />
+              </label>
+              <label class="metadata-field metadata-field-wide">
+                <span id="metadataStoryLabel" class="measure-field-label">Story Beat</span>
+                <input id="metadataStoryInput" type="text" placeholder="Open with the strongest emotional turn" disabled />
+              </label>
+              <label class="metadata-field metadata-field-wide">
+                <span id="metadataNotesLabel" class="measure-field-label">Notes</span>
+                <textarea id="metadataNotesInput" rows="4" placeholder="Direction for the arrangement, edit notes, client intent..." disabled></textarea>
+              </label>
+            </div>
+          </div>
+
+          <div id="segmentsTabPanel" class="tab-panel active" role="tabpanel" aria-labelledby="segmentsTabBtn">
+            <div class="segment-workspace section-surface">
+              <div class="segment-header">
+                <div>
+                  <div class="eyebrow">Anchored Segments</div>
+                  <h3>Measure-aware building blocks</h3>
+                </div>
+                <div class="muted">These segments come from the measure anchor workflow and stay visible on the waveform.</div>
+              </div>
+              <div id="measureSegmentEmptyState" class="segment-empty">No anchored segments yet. Select one true measure, choose a length, and create the segment.</div>
+              <div id="measureSegmentList" class="measure-segment-list"></div>
+            </div>
+          </div>
+
+          <div id="clipsTabPanel" class="tab-panel" role="tabpanel" aria-labelledby="clipsTabBtn" hidden>
+            <div class="segment-workspace section-surface">
+              <div class="segment-header">
+                <div>
+                  <div class="eyebrow">Saved Clips</div>
+                  <h3>Performance sequence</h3>
+                </div>
+                <div class="muted">Add the exact parts of the song you want to keep.</div>
+              </div>
+              <div id="segmentEmptyState" class="segment-empty">No clips added yet. Mark a range on the waveform, then click <strong>Add Clip</strong>.</div>
+              <div id="segmentList" class="segment-list"></div>
+            </div>
+          </div>
+
+          <div id="arrangementTabPanel" class="tab-panel" role="tabpanel" aria-labelledby="arrangementTabBtn" hidden>
+            <div class="arrangement-wrap section-surface">
+              <div class="section-label">
+                <span>Arrangement timeline</span>
+                <span id="arrangementHint">Saved clips appear here in performance order.</span>
+              </div>
+              <div class="arrangement-body">
+                <div id="arrangementTrack" class="arrangement-track">
+                  <div id="arrangementRuler" class="arrangement-ruler"></div>
+                  <div id="clipLane" class="clip-lane"></div>
+                  <div id="arrangementPlayhead" class="arrangement-playhead"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+  <script src="node_modules/lamejs/lame.min.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

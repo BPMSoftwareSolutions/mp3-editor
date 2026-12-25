@@ -1,0 +1,10 @@
+{
+  "name": "mp3-editor",
+  "private": true,
+  "scripts": {
+    "start": "npx serve ."
+  },
+  "dependencies": {
+    "lamejs": "^1.2.1"
+  }
+}
